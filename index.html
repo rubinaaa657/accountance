@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Бухгалтерия Новатора</title>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+</head>
+<body>
+    <h1>Бухгалтерия Новатора</h1>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial;
+            background: linear-gradient(180deg, #eef4ff, #f8fbff);
+            color: #1f2937;
+        }
+
+        .page {
+            max-width: 1100px;
+            margin: auto;
+            padding: 30px;
+        }
+
+        h1 {
+            font-size: 32px;
+            margin-bottom: 20px;
+        }
+
+        h2 {
+            margin-top: 0;
+        }
+
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }
+
+        .butts {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: white;
+            border: none;
+            padding: 10px 18px;
+            margin: 5px;
+            border-radius: 10px;
+            font-size: 15px;
+            cursor: pointer;
+            transition: 0.25s;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+        }
+
+        .butts:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 22px rgba(37, 99, 235, 0.35);
+        }
+
+        .butts:active {
+            transform: scale(0.98);
+        }
+
+        .deleteBtn {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 120px;
+            resize: none;
+            overflow: hidden;
+            border-radius: 12px;
+            border: 1px solid #dbeafe;
+            padding: 12px;
+            font-size: 15px;
+            background: #f9fbff;
+            transition: 0.2s;
+        }
+
+        textarea:focus {
+            outline: none;
+            border: 1px solid #3b82f6;
+            background: white;
+        }
+
+        select {
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid #dbeafe;
+        }
+
+        .overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.35);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(4px);
+        }
+
+        .modal {
+            background: white;
+            padding: 25px;
+            border-radius: 18px;
+            min-width: 320px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.2);
+            animation: modalShow .2s ease;
+        }
+
+        @keyframes modalShow {
+            from {
+                transform: translateY(15px);
+                opacity: 0;
+            }
+        }
+
+        .fc {
+            background: rgb(2, 11, 32);
+            border-radius: 16px;
+            padding: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            color: white;
+            margin-top: 10px;
+        }
+
+        .fc-event.salary-note {
+            height: 1.2em;
+            padding: 0 2px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            z-index: 10;
+            pointer-events: none;
+            top: 2px;
+        }
+    </style>
+
+    <button class="butts" onclick="showPage('calendarPage')">Календарь</button>
+    <button class="butts" onclick="showPage('salaryPage')">Зарплата</button>
+
+    <div id="calendarPage">
+        <div id="calendar"></div>
+    </div>
+
+    <div id="salaryPage" style="display:none">
+        <h2>Расчет зарплаты</h2>
+        <select id="monthSelect"></select>
+        <div id="salaryResult"></div>
+    </div>
+
+    <div class="card">
+        <h3>Внести смену:</h3>
+        <textarea id="myInput" placeholder="Сюда"></textarea>
+        <button class="butts" onclick="calculateShift()">За хлеб работаем</button>
+    </div>
+
+    <div id="modalOverlay" class="overlay" onclick="closeModal()">
+        <div class="modal" onclick="event.stopPropagation()">
+            <div id="modalContent"></div>
+        </div>
+    </div>
+
+    <script>
+        const textarea = document.getElementById("myInput");
+        textarea.addEventListener("input", function () {
+            this.style.height = "auto";
+            this.style.height = this.scrollHeight + "px";
+        });
+
+        function showPage(page) {
+            document.getElementById("calendarPage").style.display = "none";
+            document.getElementById("salaryPage").style.display = "none";
+            document.getElementById(page).style.display = "block";
+            if (page === "salaryPage") {
+                fillMonthSelect();
+                calculateSalary();
+            }
+        }
+
+        function fillMonthSelect() {
+            const select = document.getElementById("monthSelect");
+            select.innerHTML = "";
+            const months = new Set();
+            for (let date in shifts) {
+                months.add(date.slice(0, 7));
+            }
+            months.forEach(m => {
+                const option = document.createElement("option");
+                option.value = m;
+                option.textContent = m;
+                select.appendChild(option);
+            });
+            select.onchange = calculateSalary;
+        }
+
+        function calculateSalary() {
+            const month = document.getElementById("monthSelect").value;
+            const [year, mon] = month.split("-").map(Number);
+            let advance = 0;
+            let rest = 0;
+            const prevMonth = mon === 1 ? 12 : mon - 1;
+            const prevYear = mon === 1 ? year - 1 : year;
+            const lastDayPrevMonth = new Date(prevYear, prevMonth, 0).getDate();
+            for (let dateStr in shifts) {
+                const d = new Date(dateStr);
+                const dYear = d.getFullYear();
+                const dMonth = d.getMonth() + 1;
+                const dDay = d.getDate();
+                if (dYear === year && dMonth === mon && dDay >= 1 && dDay <= 15) {
+                    advance += Number(shifts[dateStr].salary);
+                }
+                if (dYear === prevYear && dMonth === prevMonth && dDay >= 16 && dDay <= lastDayPrevMonth) {
+                    rest += Number(shifts[dateStr].salary);
+                }
+            }
+            document.getElementById("salaryResult").innerHTML = `
+                <h3>${month}</h3>
+                <p>Аванс: <b>${money(advance)}</b></p>
+                <p>Остаток прошлого месяца: <b>${money(rest)}</b></p>
+                <p>Итого за месяц: <b>${money(advance + rest)}</b></p>
+            `;
+        }
+
+        function money(value) {
+            return Number(value).toLocaleString('ru-RU');
+        }
+
+        function nextPayment() {
+            const today = new Date();
+            const day = today.getDate();
+            if (day <= 15) return "Следующая выплата — остаток прошлого месяца";
+            if (day <= 30) return "Следующая выплата — аванс текущего месяца";
+        }
+
+        let calendar;
+        let shifts = JSON.parse(localStorage.getItem("shifts")) || {};
+
+        function getShiftColor(type) {
+            if (type === "Утро") return "#facc15";
+            if (type === "Вечер") return "#3b82f6";
+            if (type === "Фулл") return "#ef4444";
+            return "#9ca3af";
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+                initialView: 'dayGridMonth',
+                locale: 'ru',
+                dateClick(info) {
+                    openShift(info.dateStr);
+                }
+            });
+            calendar.render();
+            loadSavedShifts();
+        });
+
+        function getRate(revenue) {
+            if (revenue < 60000) return 430;
+            if (revenue < 70000) return 450;
+            return 470;
+        }
+
+        function calculateShift() {
+            const input = document.getElementById('myInput').value;
+            const dateMatch = input.match(/\d{2}\.\d{2}\.\d{4}/);
+            if (!dateMatch) return alert("Дата не найдена");
+            const date = dateMatch[0];
+            const isoDate = date.split('.').reverse().join('-');
+            const revenueMatch = input.match(/Выручка\s*-\s*([\d,.]+)/i);
+            if (!revenueMatch) return alert("Выручка не найдена");
+            const revenue = parseFloat(revenueMatch[1].replace(/,/g, ''));
+            const rate = getRate(revenue);
+            const regex = /Арина.*?(\d{1,2}:\d{2})-(\d{1,2}:\d{2})/i;
+            const match = input.match(regex);
+            if (!match) return alert("Арина не найдена");
+            const [sh, sm] = match[1].split(':').map(Number);
+            const [eh, em] = match[2].split(':').map(Number);
+            let diff = (eh * 60 + em) - (sh * 60 + sm);
+            if (diff < 0) diff += 1440;
+            const hours = diff / 60;
+            const salary = hours * rate;
+            let type = "Утро";
+            if (hours >= 10) type = "Фулл";
+            else if (sh >= 14) type = "Вечер";
+            shifts[isoDate] = {
+                type,
+                revenue,
+                rate,
+                hours: hours.toFixed(2),
+                salary: Math.round(salary),
+                comment: "105",
+                report: ""
+            };
+            saveShifts();
+            renderCalendar();
+        }
+
+        function saveShifts() {
+            localStorage.setItem("shifts", JSON.stringify(shifts));
+        }
+
+        function loadSavedShifts() {
+            renderCalendar();
+        }
+
+        function renderCalendar() {
+            calendar.removeAllEvents();
+            for (let date in shifts) {
+                calendar.addEvent({
+                    title: shifts[date].type + " • " + shifts[date].comment,
+                    start: date,
+                    backgroundColor: getShiftColor(shifts[date].type),
+                    borderColor: getShiftColor(shifts[date].type)
+                });
+            }
+        }
+
+        function openShift(date) {
+            if (!shifts[date]) {
+                openModal("<h2>Смена не внесена</h2>");
+                return;
+            }
+            const s = shifts[date];
+            openModal(`
+                <h2>Смена ${date}</h2>
+                <div id="shiftFields">
+                    <p><b>Тип:</b> <span id="shiftType">${s.type}</span></p>
+                    <p><b>Выручка:</b> <span id="shiftRevenue">${Number(s.revenue).toLocaleString('ru-RU')}</span></p>
+                    <p><b>Ставка:</b> <span id="shiftRate">${s.rate}</span></p>
+                    <p><b>Часы:</b> <span id="shiftHours">${s.hours}</span></p>
+                    <p><b>ЗП:</b> <span id="shiftSalary">${Number(s.salary).toLocaleString('ru-RU')}</span></p>
+                    <p><b>Комментарий:</b> <span id="shiftComment">${s.comment}</span></p>
+                </div>
+                <button class="butts" id="editBtn">Редактировать</button>
+                <button class="butts deleteBtn" onclick="deleteShift('${date}')">Удалить</button>
+            `);
+            document.getElementById("editBtn").onclick = () => enableEdit(date);
+        }
+
+        function enableEdit(date) {
+            const s = shifts[date];
+            const html = `
+                <p><b>Тип:</b>
+                    <select id="editType">
+                        <option value="Утро" ${s.type==="Утро" ? "selected" : ""}>Утро</option>
+                        <option value="Вечер" ${s.type==="Вечер" ? "selected" : ""}>Вечер</option>
+                        <option value="Фулл" ${s.type==="Фулл" ? "selected" : ""}>Фулл</option>
+                    </select>
+                </p>
+                <p><b>Выручка:</b> <input type="number" id="editRevenue" value="${s.revenue}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #ccc;"></p>
+                <p><b>Часы:</b> <input type="number" id="editHours" value="${s.hours}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #ccc;"></p>
+                <p><b>Комментарий:</b> <input type="text" id="editComment" value="${s.comment}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #ccc;"></p>
+                <button class="butts" onclick="saveEdit('${date}')">Сохранить</button>
+            `;
+            document.getElementById("shiftFields").innerHTML = html;
+        }
+
+        function saveEdit(date) {
+            const type = document.getElementById("editType").value;
+            const revenue = parseFloat(document.getElementById("editRevenue").value);
+            const hours = parseFloat(document.getElementById("editHours").value);
+            const comment = document.getElementById("editComment").value;
+            const rate = getRate(revenue);
+            const salary = Math.round(rate * hours);
+            shifts[date] = { type, revenue, rate, hours: hours.toFixed(2), salary, comment };
+            saveShifts();
+            renderCalendar();
+            closeModal();
+        }
+
+        function deleteShift(date) {
+            if (!confirm("Удалить смену?")) return;
+            delete shifts[date];
+            saveShifts();
+            renderCalendar();
+            closeModal();
+        }
+
+        function openModal(html) {
+            document.getElementById("modalContent").innerHTML = html;
+            document.getElementById("modalOverlay").style.display = "flex";
+        }
+
+        function closeModal() {
+            document.getElementById("modalOverlay").style.display = "none";
+        }
+    </script>
+</body>
+</html>
